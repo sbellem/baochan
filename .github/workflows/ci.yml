@@ -56,7 +56,6 @@ jobs:
 
   # Full build: sequential steps share Guix store, deps only build once
   build:
-    #if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -71,33 +70,67 @@ jobs:
           version: "1.5.0"
           pullAfterInstall: false
 
+      - name: Create roots directory
+        run: mkdir -p roots
+
       - name: Build rust-1.91
         run: |
           guix time-machine --channels=${{ matrix.channels }} \
-            -- build -L packages -e '(@ (rust) rust-1.91)'
+            -- build -L packages -e '(@ (rust) rust-1.91)' --root=roots/rust-1.91
 
       - name: Build rust-1.92
         run: |
           guix time-machine --channels=${{ matrix.channels }} \
-            -- build -L packages -e '(@ (rust) rust-1.92)'
+            -- build -L packages -e '(@ (rust) rust-1.92)' --root=roots/rust-1.92
 
       - name: Build rust-1.93
         run: |
           guix time-machine --channels=${{ matrix.channels }} \
-            -- build -L packages -e '(@ (rust) rust-1.93)'
+            -- build -L packages -e '(@ (rust) rust-1.93)' --root=roots/rust-1.93
 
       - name: Build riscv32imac-unknown-none-elf
         run: |
           guix time-machine --channels=${{ matrix.channels }} \
             -- build -L packages \
-            -e '(@ (rust-riscv32imac-none-elf) rust-sysroot-riscv32imac-none-elf)'
+            -e '(@ (rust-riscv32imac-none-elf) rust-sysroot-riscv32imac-none-elf)' \
+            --root=roots/rust-sysroot-bare-metal
 
       - name: Build riscv32imac-unknown-xous-elf
         run: |
           guix time-machine --channels=${{ matrix.channels }} \
-            -- build -L packages -e '(@ (rust-riscv32imac-xous-elf) xous-sysroot)'
+            -- build -L packages -e '(@ (rust-riscv32imac-xous-elf) xous-sysroot)' \
+            --root=roots/xous-sysroot
 
       - name: Build rust-xous
         run: |
           guix time-machine --channels=${{ matrix.channels }} \
-            -- build -L packages -e '(@ (rust-xous) rust-xous)'
+            -- build -L packages -e '(@ (rust-xous) rust-xous)' \
+            --root=roots/rust-xous
+
+      - name: Reproducibility summary
+        if: always()
+        run: |
+          echo "## Reproducibility Info (${{ matrix.channels }})" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Channel Configuration" >> $GITHUB_STEP_SUMMARY
+          echo '```scheme' >> $GITHUB_STEP_SUMMARY
+          cat ${{ matrix.channels }} >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Store Paths" >> $GITHUB_STEP_SUMMARY
+          echo '| Package | Store Path |' >> $GITHUB_STEP_SUMMARY
+          echo '|---------|------------|' >> $GITHUB_STEP_SUMMARY
+          for root in roots/*; do
+            name=$(basename "$root")
+            path=$(readlink -f "$root" 2>/dev/null || echo "N/A")
+            echo "| $name | \`$path\` |" >> $GITHUB_STEP_SUMMARY
+          done
+
+      - name: Upload roots manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: roots-manifest-${{ matrix.channels }}
+          path: |
+            roots/
+            ${{ matrix.channels }}
